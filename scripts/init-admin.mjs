@@ -41,8 +41,8 @@ function derivePasswordHash() {
       "Missing ADMIN_PASSWORD or ADMIN_PASSWORD_HASH environment variable."
     );
   }
-  if (plainPassword.length < 8) {
-    throw new Error("ADMIN_PASSWORD must be at least 8 characters long.");
+  if (plainPassword.length < 6) {
+    throw new Error("ADMIN_PASSWORD must be at least 6 characters long.");
   }
   const salt = crypto.randomBytes(16).toString("hex");
   const hash = crypto.scryptSync(plainPassword, salt, 64).toString("hex");
@@ -54,8 +54,8 @@ async function main() {
   await loadEnvFileSync(path.join(rootDir, ".env.local"));
 
   const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
-  if (!email || !email.includes("@")) {
-    throw new Error("Please provide a valid ADMIN_EMAIL environment variable.");
+  if (!email || email.length < 3) {
+    throw new Error("Please provide a valid ADMIN_EMAIL or username environment variable.");
   }
 
   const passwordHash = derivePasswordHash();
