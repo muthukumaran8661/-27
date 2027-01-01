@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { Menu, X } from "lucide-react";
+import { Menu, Shield, X } from "lucide-react";
 
 const NAV_LINKS = [
   { label: "Home", href: "#home" },
@@ -70,24 +70,31 @@ export default function Navbar({
 
         {/* Desktop Nav */}
         <nav
-          className="hidden lg:flex items-center gap-7"
+          className="hidden lg:flex items-center gap-4 xl:gap-6"
           aria-label="Primary Navigation"
         >
           {NAV_LINKS.map((link) => (
             <a
               key={link.href}
               href={link.href}
-              className="font-royal text-[11px] tracking-[0.18em] uppercase text-[#F5E6C8]/80 hover:text-[#D4AF37] transition-colors relative py-1 after:content-[''] after:absolute after:left-0 after:bottom-0 after:h-px after:w-0 after:bg-[#D4AF37] after:transition-all hover:after:w-full"
+              className="whitespace-nowrap font-royal text-[11px] tracking-[0.14em] xl:tracking-[0.18em] uppercase text-[#F5E6C8]/80 hover:text-[#D4AF37] transition-colors relative py-1 after:content-[''] after:absolute after:left-0 after:bottom-0 after:h-px after:w-0 after:bg-[#D4AF37] after:transition-all hover:after:w-full"
             >
               {link.label}
             </a>
           ))}
         </nav>
 
-        <div className="hidden lg:flex items-center gap-3">
+        <div className="hidden lg:flex items-center gap-2.5 shrink-0">
+          <Link
+            href="/admin/login"
+            className="whitespace-nowrap royal-btn-secondary inline-flex items-center gap-1.5 px-3.5 xl:px-4 py-2.5 text-[11px] font-royal font-medium tracking-[0.16em] uppercase text-[#D4AF37] border-[#D4AF37]/65 rounded-[2px]"
+          >
+            <Shield className="h-3.5 w-3.5 shrink-0" />
+            Admin Login
+          </Link>
           <a
             href="#register"
-            className="royal-btn-primary px-5 py-2.5 text-[11px] font-royal font-semibold tracking-[0.2em] uppercase rounded-[2px]"
+            className="whitespace-nowrap royal-btn-primary px-4 xl:px-5 py-2.5 text-[11px] font-royal font-semibold tracking-[0.18em] uppercase rounded-[2px]"
           >
             {isRegistrationOpen ? "Register Now" : "Reg. Closed"}
           </a>
@@ -132,7 +139,15 @@ export default function Navbar({
               ))}
             </nav>
 
-            <div className="pt-8 space-y-4">
+            <div className="pt-8 space-y-3">
+              <Link
+                href="/admin/login"
+                onClick={() => setMobileOpen(false)}
+                className="royal-btn-secondary w-full inline-flex items-center justify-center gap-2 py-3.5 font-royal text-xs font-medium tracking-[0.22em] uppercase text-[#D4AF37] border-[#D4AF37]/65 rounded-[2px]"
+              >
+                <Shield className="h-4 w-4" />
+                Admin Login
+              </Link>
               <a
                 href="#register"
                 onClick={() => setMobileOpen(false)}
@@ -140,7 +155,7 @@ export default function Navbar({
               >
                 {isRegistrationOpen ? "Register Now" : "Registration Closed"}
               </a>
-              <p className="text-center font-royal text-[10px] tracking-[0.28em] text-[#D4AF37]/70 uppercase">
+              <p className="text-center font-royal text-[10px] tracking-[0.28em] text-[#D4AF37]/70 uppercase pt-1">
                 February 1, 2027 • Asia/Kolkata
               </p>
             </div>
