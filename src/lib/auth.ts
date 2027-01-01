@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { cookies } from "next/headers";
+import { findAdminByEmailOrUsername, hasDatabaseAdmins } from "./db";
 
 export const ADMIN_COOKIE_NAME = "aathirai27_admin_session";
 export const STANDARD_SESSION_TTL_SECONDS = 60 * 60 * 8; // 8 hours
@@ -132,15 +133,20 @@ function safeEqualString(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+function verifyScryptHash(inputPassword: string, storedHash: string): boolean {
+  if (!storedHash || !storedHash.includes(":")) return false;
+  const [salt, keyHex] = storedHash.split(":");
+  if (!salt || !keyHex) return false;
+  const derived = crypto.scryptSync(inputPassword, salt, 64);
+  const expected = Buffer.from(keyHex, "hex");
+  if (derived.length !== expected.length) return false;
+  return crypto.timingSafeEqual(derived, expected);
+}
+
 function verifyPassword(inputPassword: string): boolean {
   const storedHash = process.env.ADMIN_PASSWORD_HASH?.trim();
   if (storedHash && storedHash.includes(":")) {
-    const [salt, keyHex] = storedHash.split(":");
-    if (!salt || !keyHex) return false;
-    const derived = crypto.scryptSync(inputPassword, salt, 64);
-    const expected = Buffer.from(keyHex, "hex");
-    if (derived.length !== expected.length) return false;
-    return crypto.timingSafeEqual(derived, expected);
+    return verifyScryptHash(inputPassword, storedHash);
   }
 
   const plainPassword = process.env.ADMIN_PASSWORD;
@@ -153,6 +159,34 @@ function verifyPassword(inputPassword: string): boolean {
   const derivedInput = crypto.scryptSync(inputPassword, salt, 32);
   const derivedStored = crypto.scryptSync(plainPassword, salt, 32);
   return crypto.timingSafeEqual(derivedInput, derivedStored);
+}
+
+export async function verifyAdminCredentialsAsync(
+  emailOrUsername: string,
+  password: string
+): Promise<{ ok: boolean; email: string | null }> {
+  const secret = getSessionSecret();
+  if (!secret) return { ok: false, email: null };
+
+  // 1. Check database-backed ADMIN accounts first (enforces role === "ADMIN")
+  const dbAdmin = await findAdminByEmailOrUsername(emailOrUsername);
+  if (dbAdmin && dbAdmin.role === "ADMIN") {
+    const ok = verifyScryptHash(password, dbAdmin.passwordHash);
+    return { ok, email: ok ? dbAdmin.email : null };
+  }
+
+  // If database already has seeded admins, do not allow env fallback bypass
+  if (await hasDatabaseAdmins()) {
+    return { ok: false, email: null };
+  }
+
+  // 2. Fallback to environment credentials only before DB seeding
+  if (!isAdminAuthConfigured()) return { ok: false, email: null };
+  const ok = verifyAdminCredentials(emailOrUsername, password);
+  return {
+    ok,
+    email: ok ? process.env.ADMIN_EMAIL!.trim().toLowerCase() : null,
+  };
 }
 
 export function verifyAdminCredentials(emailOrUsername: string, password: string): boolean {

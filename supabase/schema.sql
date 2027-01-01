@@ -106,6 +106,16 @@ create table if not exists public.site_settings (
   updated_at timestamptz not null default now()
 );
 
+-- 8. Administrators (RBAC — never expose via public anon key!)
+create table if not exists public.admins (
+  id uuid primary key default gen_random_uuid(),
+  email text unique not null,
+  password_hash text not null,
+  role text not null default 'ADMIN' check (role in ('ADMIN')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 -- Row Level Security (RLS)
 alter table public.events enable row level security;
 alter table public.registrations enable row level security;
@@ -114,6 +124,7 @@ alter table public.gallery_items enable row level security;
 alter table public.team_members enable row level security;
 alter table public.sponsors enable row level security;
 alter table public.site_settings enable row level security;
+alter table public.admins enable row level security;
 
 -- Public read policies for non-sensitive symposium showcase content
 create policy "Public read events" on public.events for select using (true);

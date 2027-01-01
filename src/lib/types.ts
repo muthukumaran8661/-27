@@ -102,6 +102,15 @@ export interface RegistrationRecord {
   createdAt: string;
 }
 
+export interface AdminRecord {
+  id: string;
+  email: string;
+  passwordHash: string;
+  role: "ADMIN";
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface SiteDataStore {
   events: SymposiumEvent[];
   schedule: ScheduleItem[];
@@ -110,6 +119,7 @@ export interface SiteDataStore {
   sponsors: Sponsor[];
   contact: ContactSettings;
   registrations: RegistrationRecord[];
+  admins?: AdminRecord[];
 }
 
 export const registrationInputSchema = z.object({

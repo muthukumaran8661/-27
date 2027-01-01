@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { INITIAL_SEED_DATA } from "./seed-data";
 import type {
+  AdminRecord,
   ContactSettings,
   GalleryItem,
   RegistrationRecord,
@@ -51,6 +52,7 @@ async function readLocalStore(): Promise<SiteDataStore> {
       sponsors: parsed.sponsors ?? INITIAL_SEED_DATA.sponsors,
       contact: { ...INITIAL_SEED_DATA.contact, ...(parsed.contact ?? {}) },
       registrations: parsed.registrations ?? [],
+      admins: parsed.admins ?? [],
     };
   } catch {
     const fresh = structuredClone(INITIAL_SEED_DATA);
@@ -526,4 +528,58 @@ export async function updateContactSettings(contact: ContactSettings): Promise<C
   store.contact = contact;
   await writeLocalStore(store);
   return contact;
+}
+
+// ---------- Administrator Accounts (RBAC) ----------
+export async function findAdminByEmailOrUsername(
+  emailOrUsername: string
+): Promise<AdminRecord | null> {
+  const candidate = emailOrUsername.trim().toLowerCase();
+  if (!candidate) return null;
+
+  const sb = getSupabase();
+  if (sb) {
+    const { data, error } = await sb
+      .from("admins")
+      .select("*")
+      .eq("role", "ADMIN");
+    if (error || !data) return null;
+    const match = data.find((row) => {
+      const email = String(row.email ?? "").trim().toLowerCase();
+      return email === candidate || email.split("@")[0] === candidate;
+    });
+    if (!match) return null;
+    return {
+      id: String(match.id),
+      email: String(match.email).trim().toLowerCase(),
+      passwordHash: String(match.password_hash),
+      role: "ADMIN",
+      createdAt: String(match.created_at),
+      updatedAt: String(match.updated_at),
+    };
+  }
+
+  const store = await readLocalStore();
+  const match = (store.admins ?? []).find((admin) => {
+    const email = admin.email.trim().toLowerCase();
+    return (
+      admin.role === "ADMIN" &&
+      (email === candidate || email.split("@")[0] === candidate)
+    );
+  });
+  return match ?? null;
+}
+
+export async function hasDatabaseAdmins(): Promise<boolean> {
+  const sb = getSupabase();
+  if (sb) {
+    const { count, error } = await sb
+      .from("admins")
+      .select("id", { count: "exact", head: true })
+      .eq("role", "ADMIN");
+    if (error) return false;
+    return (count ?? 0) > 0;
+  }
+  const store = await readLocalStore();
+  return (store.admins ?? []).some((a) => a.role === "ADMIN");
 }

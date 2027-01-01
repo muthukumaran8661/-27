@@ -6,7 +6,7 @@ import {
   createSessionToken,
   isAdminAuthConfigured,
   recordFailedLoginAttempt,
-  verifyAdminCredentials,
+  verifyAdminCredentialsAsync,
 } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -64,7 +64,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (!verifyAdminCredentials(email, password)) {
+  const authCheck = await verifyAdminCredentialsAsync(email, password);
+  if (!authCheck.ok || !authCheck.email) {
     const attempt = recordFailedLoginAttempt(rateKey);
     if (attempt.locked) {
       return NextResponse.json(
@@ -88,7 +89,7 @@ export async function POST(req: NextRequest) {
 
   clearLoginRateLimit(rateKey);
 
-  const normalizedEmail = process.env.ADMIN_EMAIL!.trim().toLowerCase();
+  const normalizedEmail = authCheck.email;
   const session = createSessionToken(normalizedEmail, rememberMe);
   if (!session) {
     return NextResponse.json(
