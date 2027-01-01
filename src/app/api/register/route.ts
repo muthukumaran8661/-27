@@ -6,14 +6,27 @@ import { registrationInputSchema } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
+  let siteData;
+  try {
+    siteData = await getPublicSiteData();
+  } catch {
+    siteData = null;
+  }
+
   // 1. Authoritative server-side deadline check (Asia/Kolkata)
-  const status = getEventStatus(Date.now());
+  const status = getEventStatus(
+    Date.now(),
+    siteData?.contact.registrationCloseIso
+  );
   if (!status.isRegistrationOpen) {
     return NextResponse.json(
       {
         error: "REGISTRATION CLOSED",
         message:
-          "Registration officially closed on January 31, 2027 at 06:00 PM IST (Asia/Kolkata).",
+          "Registration officially closed on " +
+          (siteData?.contact.registrationCloseDisplay ||
+            "January 31, 2027 at 06:00 PM IST (Asia/Kolkata)") +
+          ".",
       },
       { status: 403 }
     );
@@ -44,8 +57,10 @@ export async function POST(req: NextRequest) {
   const input = parsed.data;
 
   try {
-    const siteData = await getPublicSiteData();
-    const selectedEvent = siteData.events.find((e) => e.id === input.eventId);
+    const resolvedSiteData = siteData ?? (await getPublicSiteData());
+    const selectedEvent = resolvedSiteData.events.find(
+      (e) => e.id === input.eventId
+    );
     if (!selectedEvent) {
       return NextResponse.json(
         { error: "The selected event could not be found." },

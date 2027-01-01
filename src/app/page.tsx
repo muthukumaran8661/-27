@@ -5,10 +5,8 @@ import SymposiumClient from "@/components/SymposiumClient";
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const [siteData, status] = await Promise.all([
-    getPublicSiteData(),
-    Promise.resolve(getEventStatus(Date.now())),
-  ]);
+  const siteData = await getPublicSiteData();
+  const status = getEventStatus(Date.now(), siteData.contact.registrationCloseIso);
 
   return (
     <SymposiumClient

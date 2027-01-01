@@ -80,11 +80,11 @@ export default function Footer({ contact }: { contact: ContactSettings }) {
             </p>
             <div className="pt-2">
               <Link
-                href="/admin"
-                className="inline-flex items-center gap-1.5 text-xs text-[#F5E6C8]/65 hover:text-[#D4AF37] border border-[#D4AF37]/25 px-3 py-1.5 rounded-[2px] transition-colors"
+                href="/admin/login"
+                className="inline-flex items-center gap-1.5 text-xs text-[#F5E6C8]/75 hover:text-[#D4AF37] border border-[#D4AF37]/30 px-3.5 py-2 rounded-[2px] transition-colors font-royal tracking-[0.14em] uppercase"
               >
                 <Shield className="h-3.5 w-3.5 text-[#D4AF37]" />
-                Admin Console
+                Admin Login
               </Link>
             </div>
           </div>

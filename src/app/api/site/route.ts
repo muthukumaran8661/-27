@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const data = await getPublicSiteData();
-    const status = getEventStatus(Date.now());
+    const status = getEventStatus(Date.now(), data.contact.registrationCloseIso);
     return NextResponse.json(
       { ...data, status },
       { headers: { "Cache-Control": "no-store" } }

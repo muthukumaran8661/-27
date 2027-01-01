@@ -8,9 +8,16 @@ export const EVENT_DATE_ISO =
 export const REGISTRATION_CLOSE_ISO =
   process.env.REGISTRATION_CLOSE_ISO || "2027-01-31T18:00:00+05:30";
 
-export function getEventStatus(referenceNowMs: number = Date.now()) {
+export function getEventStatus(
+  referenceNowMs: number = Date.now(),
+  overrideRegistrationCloseIso?: string
+) {
   const eventStartMs = Date.parse(EVENT_DATE_ISO);
-  const regCloseMs = Date.parse(REGISTRATION_CLOSE_ISO);
+  const candidateCloseIso =
+    overrideRegistrationCloseIso && !Number.isNaN(Date.parse(overrideRegistrationCloseIso))
+      ? overrideRegistrationCloseIso
+      : REGISTRATION_CLOSE_ISO;
+  const regCloseMs = Date.parse(candidateCloseIso);
 
   return {
     serverNowIso: new Date(referenceNowMs).toISOString(),
@@ -18,7 +25,7 @@ export function getEventStatus(referenceNowMs: number = Date.now()) {
     timezone: EVENT_TIMEZONE,
     eventDateIso: EVENT_DATE_ISO,
     eventStartMs,
-    registrationCloseIso: REGISTRATION_CLOSE_ISO,
+    registrationCloseIso: candidateCloseIso,
     registrationCloseMs: regCloseMs,
     isRegistrationOpen: referenceNowMs < regCloseMs,
     hasEventStarted: referenceNowMs >= eventStartMs,

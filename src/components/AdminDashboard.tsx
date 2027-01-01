@@ -1,13 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  Award,
   Calendar,
   Download,
+  Eye,
   Image as ImageIcon,
   Layers,
+  LayoutDashboard,
   Loader2,
   LogOut,
   Plus,
@@ -15,10 +19,11 @@ import {
   Save,
   Search,
   Settings,
-  Shield,
+  ShieldCheck,
   Trash2,
+  Upload,
   Users,
-  Award,
+  X,
 } from "lucide-react";
 import type {
   ContactSettings,
@@ -33,6 +38,7 @@ import type {
 } from "@/lib/types";
 
 type AdminTab =
+  | "overview"
   | "registrations"
   | "events"
   | "schedule"
@@ -42,9 +48,7 @@ type AdminTab =
   | "contact";
 
 export default function AdminDashboard({
-  initialAuthenticated,
   initialEmail,
-  authConfigured,
   storageMode,
 }: {
   initialAuthenticated: boolean;
@@ -52,19 +56,15 @@ export default function AdminDashboard({
   authConfigured: boolean;
   storageMode: "supabase" | "local-json";
 }) {
-  const [authenticated, setAuthenticated] = useState(initialAuthenticated);
-  const [adminEmail, setAdminEmail] = useState<string | null>(initialEmail);
+  const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Login state
-  const [loginEmail, setLoginEmail] = useState("");
-  const [loginPassword, setLoginPassword] = useState("");
-  const [loginLoading, setLoginLoading] = useState(false);
-  const [loginError, setLoginError] = useState<string | null>(null);
-
-  // Dashboard state
-  const [activeTab, setActiveTab] = useState<AdminTab>("registrations");
-  const [loading, setLoading] = useState(false);
-  const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [activeTab, setActiveTab] = useState<AdminTab>("overview");
+  const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(
+    null
+  );
 
   const [registrations, setRegistrations] = useState<RegistrationRecord[]>([]);
   const [events, setEvents] = useState<SymposiumEvent[]>([]);
@@ -73,18 +73,30 @@ export default function AdminDashboard({
   const [team, setTeam] = useState<TeamMember[]>([]);
   const [sponsors, setSponsors] = useState<Sponsor[]>([]);
   const [contact, setContact] = useState<ContactSettings | null>(null);
+  const [isRegOpen, setIsRegOpen] = useState<boolean>(true);
+  const [regCloseDisplay, setRegCloseDisplay] = useState<string>(
+    "January 31, 2027 – 06:00 PM IST"
+  );
 
-  // Filters
+  // Filters & Student Detail Modal
   const [regSearch, setRegSearch] = useState("");
   const [regEventFilter, setRegEventFilter] = useState("all");
+  const [selectedStudent, setSelectedStudent] =
+    useState<RegistrationRecord | null>(null);
 
   // Edit drafts
-  const [editingEvent, setEditingEvent] = useState<Partial<SymposiumEvent> | null>(null);
+  const [editingEvent, setEditingEvent] = useState<Partial<SymposiumEvent> | null>(
+    null
+  );
   const [editingRulesText, setEditingRulesText] = useState("");
-  const [editingSchedule, setEditingSchedule] = useState<Partial<ScheduleItem> | null>(null);
-  const [editingGallery, setEditingGallery] = useState<Partial<GalleryItem> | null>(null);
+  const [editingSchedule, setEditingSchedule] =
+    useState<Partial<ScheduleItem> | null>(null);
+  const [editingGallery, setEditingGallery] =
+    useState<Partial<GalleryItem> | null>(null);
   const [editingTeam, setEditingTeam] = useState<Partial<TeamMember> | null>(null);
-  const [editingSponsor, setEditingSponsor] = useState<Partial<Sponsor> | null>(null);
+  const [editingSponsor, setEditingSponsor] = useState<Partial<Sponsor> | null>(
+    null
+  );
 
   const showToast = (type: "ok" | "err", text: string) => {
     setToast({ type, text });
@@ -99,7 +111,7 @@ export default function AdminDashboard({
         fetch("/api/admin/registrations", { cache: "no-store" }),
       ]);
       if (regRes.status === 401) {
-        setAuthenticated(false);
+        router.replace("/admin/login");
         return;
       }
       if (siteRes.ok) {
@@ -110,6 +122,12 @@ export default function AdminDashboard({
         setTeam(s.team ?? []);
         setSponsors(s.sponsors ?? []);
         setContact(s.contact ?? null);
+        if (s.status) {
+          setIsRegOpen(Boolean(s.status.isRegistrationOpen));
+        }
+        if (s.contact?.registrationCloseDisplay) {
+          setRegCloseDisplay(s.contact.registrationCloseDisplay);
+        }
       }
       if (regRes.ok) {
         const r = await regRes.json();
@@ -120,50 +138,28 @@ export default function AdminDashboard({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [router]);
 
   useEffect(() => {
-    if (authenticated) {
-      loadAll();
-    }
-  }, [authenticated, loadAll]);
-
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoginError(null);
-    setLoginLoading(true);
-    try {
-      const res = await fetch("/api/admin/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: loginEmail, password: loginPassword }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setLoginError(data.error || "Sign in failed.");
-        return;
-      }
-      setAdminEmail(data.email);
-      setAuthenticated(true);
-      setLoginPassword("");
-    } catch {
-      setLoginError("Network error while signing in.");
-    } finally {
-      setLoginLoading(false);
-    }
-  };
+    loadAll();
+  }, [loadAll]);
 
   const handleLogout = async () => {
     await fetch("/api/admin/logout", { method: "POST" });
-    setAuthenticated(false);
-    setAdminEmail(null);
+    router.replace("/admin/login");
+    router.refresh();
   };
 
   const deleteItem = async (endpoint: string, id: string, label: string) => {
-    if (!window.confirm(`Delete this ${label}? This action cannot be undone.`)) return;
+    if (!window.confirm(`Delete this ${label}? This action cannot be undone.`))
+      return;
     const res = await fetch(`${endpoint}?id=${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
+    if (res.status === 401) {
+      router.replace("/admin/login");
+      return;
+    }
     if (res.ok) {
       showToast("ok", `${label} deleted.`);
       loadAll();
@@ -187,6 +183,10 @@ export default function AdminDashboard({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
+    if (res.status === 401) {
+      router.replace("/admin/login");
+      return;
+    }
     const data = await res.json();
     if (!res.ok) {
       showToast("err", data.error || "Failed to save event.");
@@ -205,6 +205,10 @@ export default function AdminDashboard({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(editingSchedule),
     });
+    if (res.status === 401) {
+      router.replace("/admin/login");
+      return;
+    }
     const data = await res.json();
     if (!res.ok) {
       showToast("err", data.error || "Failed to save schedule item.");
@@ -215,6 +219,36 @@ export default function AdminDashboard({
     loadAll();
   };
 
+  const handleGalleryFileUpload = async (file: File) => {
+    setUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch("/api/admin/gallery/upload", {
+        method: "POST",
+        body: formData,
+      });
+      if (res.status === 401) {
+        router.replace("/admin/login");
+        return;
+      }
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("err", data.error || "Upload failed.");
+        return;
+      }
+      setEditingGallery((prev) => ({
+        ...(prev ?? { title: "", caption: "", category: "Events", isPlaceholder: false }),
+        imageUrl: data.url,
+      }));
+      showToast("ok", "Image uploaded! Save the gallery entry to publish.");
+    } catch {
+      showToast("err", "Network error while uploading image.");
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const saveGallery = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingGallery) return;
@@ -223,6 +257,10 @@ export default function AdminDashboard({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(editingGallery),
     });
+    if (res.status === 401) {
+      router.replace("/admin/login");
+      return;
+    }
     const data = await res.json();
     if (!res.ok) {
       showToast("err", data.error || "Failed to save gallery image.");
@@ -241,6 +279,10 @@ export default function AdminDashboard({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(editingTeam),
     });
+    if (res.status === 401) {
+      router.replace("/admin/login");
+      return;
+    }
     const data = await res.json();
     if (!res.ok) {
       showToast("err", data.error || "Failed to save team member.");
@@ -259,6 +301,10 @@ export default function AdminDashboard({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(editingSponsor),
     });
+    if (res.status === 401) {
+      router.replace("/admin/login");
+      return;
+    }
     const data = await res.json();
     if (!res.ok) {
       showToast("err", data.error || "Failed to save sponsor.");
@@ -277,13 +323,24 @@ export default function AdminDashboard({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(contact),
     });
-    const data = await res.json();
-    if (!res.ok) {
-      showToast("err", data.error || "Failed to save contact settings.");
+    if (res.status === 401) {
+      router.replace("/admin/login");
       return;
     }
-    showToast("ok", "Contact settings saved.");
+    const data = await res.json();
+    if (!res.ok) {
+      showToast("err", data.error || "Failed to save website settings.");
+      return;
+    }
+    showToast("ok", "Website settings saved.");
+    loadAll();
   };
+
+  const technicalCount = events.filter((e) => e.category === "technical").length;
+  const nonTechnicalCount = events.filter(
+    (e) => e.category === "non-technical"
+  ).length;
+  const recentRegistrations = registrations.slice(0, 5);
 
   const filteredRegistrations = registrations.filter((r) => {
     const matchesEvent = regEventFilter === "all" || r.eventId === regEventFilter;
@@ -298,121 +355,25 @@ export default function AdminDashboard({
     return matchesEvent && matchesSearch;
   });
 
-  // ---------- Login View ----------
-  if (!authenticated) {
-    return (
-      <div className="min-h-screen bg-[#100B08] flex flex-col items-center justify-center p-4 sm:p-6">
-        <div className="w-full max-w-md royal-card p-8 sm:p-10 rounded-[2px]">
-          <div className="text-center mb-8">
-            <img
-              src="/images/royal-emblem.jpg"
-              alt="AATHIRAI '27 Emblem"
-              className="mx-auto h-16 w-16 rounded-full object-cover border border-[#D4AF37]/40 mix-blend-lighten mb-4"
-            />
-            <p className="font-royal text-[11px] tracking-[0.28em] uppercase text-[#D4AF37]">
-              Restricted Access
-            </p>
-            <h1 className="mt-1 font-royal text-2xl font-semibold text-[#F5E6C8]">
-              Admin Console
-            </h1>
-            <p className="mt-1 font-tamil text-sm text-[#D4AF37]/80">
-              ஆதிரை ’27
-            </p>
-          </div>
-
-          {!authConfigured ? (
-            <div className="mb-6 p-4 border border-[#D4AF37]/40 bg-[#4A1018]/45 text-xs text-[#F5E6C8]/90 leading-relaxed space-y-2">
-              <p className="font-semibold text-[#D4AF37]">
-                Server Authentication Not Configured
-              </p>
-              <p>
-                For security, no default password is hardcoded. Copy{" "}
-                <code className="px-1 bg-black/50 text-[#D4AF37]">
-                  .env.example
-                </code>{" "}
-                to{" "}
-                <code className="px-1 bg-black/50 text-[#D4AF37]">
-                  .env.local
-                </code>{" "}
-                and set <code className="text-[#D4AF37]">ADMIN_EMAIL</code>,{" "}
-                <code className="text-[#D4AF37]">ADMIN_PASSWORD</code> (or{" "}
-                <code className="text-[#D4AF37]">ADMIN_PASSWORD_HASH</code>),
-                and{" "}
-                <code className="text-[#D4AF37]">ADMIN_SESSION_SECRET</code>{" "}
-                (min 24 chars), then restart the server.
-              </p>
-            </div>
-          ) : null}
-
-          {loginError ? (
-            <div className="mb-5 p-3.5 border border-red-400/40 bg-[#4A1018]/65 text-xs text-[#F5E6C8]">
-              {loginError}
-            </div>
-          ) : null}
-
-          <form onSubmit={handleLogin} className="space-y-4">
-            <label className="block">
-              <span className="block font-royal text-[11px] tracking-[0.18em] uppercase text-[#D4AF37] mb-1.5">
-                Admin Email
-              </span>
-              <input
-                type="email"
-                required
-                value={loginEmail}
-                onChange={(e) => setLoginEmail(e.target.value)}
-                className="w-full px-4 py-3 bg-[#100B08] border border-[#D4AF37]/30 text-sm text-[#F5E6C8] focus:outline-none focus:border-[#D4AF37] rounded-[2px]"
-              />
-            </label>
-            <label className="block">
-              <span className="block font-royal text-[11px] tracking-[0.18em] uppercase text-[#D4AF37] mb-1.5">
-                Password
-              </span>
-              <input
-                type="password"
-                required
-                value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                className="w-full px-4 py-3 bg-[#100B08] border border-[#D4AF37]/30 text-sm text-[#F5E6C8] focus:outline-none focus:border-[#D4AF37] rounded-[2px]"
-              />
-            </label>
-
-            <button
-              type="submit"
-              disabled={loginLoading || !authConfigured}
-              className="w-full royal-btn-primary py-3 font-royal text-xs font-semibold tracking-[0.22em] uppercase rounded-[2px] inline-flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
-            >
-              {loginLoading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Shield className="h-4 w-4" />
-              )}
-              Sign In
-            </button>
-          </form>
-
-          <div className="mt-6 text-center">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 text-xs text-[#F5E6C8]/65 hover:text-[#D4AF37]"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Back to Symposium Website
-            </Link>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // ---------- Authenticated Dashboard ----------
-  const tabs: { id: AdminTab; label: string; icon: typeof Users; count?: number }[] = [
-    { id: "registrations", label: "Registrations", icon: Users, count: registrations.length },
+  const tabs: {
+    id: AdminTab;
+    label: string;
+    icon: typeof Users;
+    count?: number;
+  }[] = [
+    { id: "overview", label: "Overview", icon: LayoutDashboard },
+    {
+      id: "registrations",
+      label: "Registrations",
+      icon: Users,
+      count: registrations.length,
+    },
     { id: "events", label: "Events", icon: Layers, count: events.length },
     { id: "schedule", label: "Schedule", icon: Calendar, count: schedule.length },
     { id: "gallery", label: "Gallery", icon: ImageIcon, count: gallery.length },
     { id: "team", label: "Team", icon: Users, count: team.length },
     { id: "sponsors", label: "Sponsors", icon: Award, count: sponsors.length },
-    { id: "contact", label: "Contact", icon: Settings },
+    { id: "contact", label: "Settings", icon: Settings },
   ];
 
   const inputClass =
@@ -433,10 +394,10 @@ export default function AdminDashboard({
             </Link>
             <div>
               <h1 className="font-royal text-base sm:text-lg font-semibold text-[#F5E6C8]">
-                AATHIRAI &apos;27 Admin Console
+                AATHIRAI &apos;27 Admin Dashboard
               </h1>
               <p className="text-[11px] text-[#D4AF37]/80">
-                {adminEmail} • Storage:{" "}
+                {initialEmail} • Role: ADMIN • Storage:{" "}
                 <span className="uppercase">{storageMode}</span>
               </p>
             </div>
@@ -449,7 +410,9 @@ export default function AdminDashboard({
               disabled={loading}
               className="royal-btn-secondary px-3.5 py-2 text-xs inline-flex items-center gap-1.5 rounded-[2px] cursor-pointer"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
+              />
               Refresh
             </button>
             <button
@@ -458,7 +421,7 @@ export default function AdminDashboard({
               className="royal-btn-secondary px-3.5 py-2 text-xs inline-flex items-center gap-1.5 rounded-[2px] cursor-pointer"
             >
               <LogOut className="h-3.5 w-3.5" />
-              Sign Out
+              Logout
             </button>
           </div>
         </div>
@@ -506,6 +469,132 @@ export default function AdminDashboard({
       ) : null}
 
       <main className="mx-auto max-w-7xl px-4 sm:px-6 py-8">
+        {/* ---------- OVERVIEW ---------- */}
+        {activeTab === "overview" ? (
+          <div className="space-y-8">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+              <div className="royal-card p-5 rounded-[2px]">
+                <p className="font-royal text-[10px] tracking-[0.2em] uppercase text-[#D4AF37]">
+                  Total Registrations
+                </p>
+                <p className="mt-2 font-royal text-3xl font-semibold text-[#F5E6C8]">
+                  {registrations.length}
+                </p>
+              </div>
+              <div className="royal-card p-5 rounded-[2px]">
+                <p className="font-royal text-[10px] tracking-[0.2em] uppercase text-[#D4AF37]">
+                  Technical Events
+                </p>
+                <p className="mt-2 font-royal text-3xl font-semibold text-[#F5E6C8]">
+                  {technicalCount}
+                </p>
+              </div>
+              <div className="royal-card p-5 rounded-[2px]">
+                <p className="font-royal text-[10px] tracking-[0.2em] uppercase text-[#D4AF37]">
+                  Non-Technical Events
+                </p>
+                <p className="mt-2 font-royal text-3xl font-semibold text-[#F5E6C8]">
+                  {nonTechnicalCount}
+                </p>
+              </div>
+              <div className="royal-card p-5 rounded-[2px]">
+                <p className="font-royal text-[10px] tracking-[0.2em] uppercase text-[#D4AF37]">
+                  Upcoming Events
+                </p>
+                <p className="mt-2 font-royal text-3xl font-semibold text-[#F5E6C8]">
+                  {events.length}
+                </p>
+              </div>
+              <div className="royal-card p-5 rounded-[2px]">
+                <p className="font-royal text-[10px] tracking-[0.2em] uppercase text-[#D4AF37]">
+                  Registration Status
+                </p>
+                <p
+                  className={`mt-2 inline-flex items-center gap-1.5 font-royal text-lg font-semibold ${
+                    isRegOpen ? "text-[#D4AF37]" : "text-red-300"
+                  }`}
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  {isRegOpen ? "OPEN" : "CLOSED"}
+                </p>
+                <p className="mt-1 text-[10px] text-[#F5E6C8]/55 truncate">
+                  {regCloseDisplay}
+                </p>
+              </div>
+            </div>
+
+            <div className="royal-card rounded-[2px] overflow-hidden">
+              <div className="p-5 border-b border-[#D4AF37]/20 flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-royal text-base font-semibold text-[#F5E6C8]">
+                    Recent Registrations
+                  </h2>
+                  <p className="text-xs text-[#F5E6C8]/60">
+                    Live data directly from your symposium database
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("registrations")}
+                  className="royal-btn-secondary px-4 py-2 text-xs rounded-[2px] cursor-pointer"
+                >
+                  View All
+                </button>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs min-w-[640px]">
+                  <thead className="border-b border-[#D4AF37]/20 bg-[#1a110d] font-royal tracking-[0.14em] uppercase text-[#D4AF37]">
+                    <tr>
+                      <th className="p-3.5">Code</th>
+                      <th className="p-3.5">Student</th>
+                      <th className="p-3.5">College</th>
+                      <th className="p-3.5">Event</th>
+                      <th className="p-3.5">Format</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#D4AF37]/10">
+                    {recentRegistrations.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={5}
+                          className="p-8 text-center text-[#F5E6C8]/60"
+                        >
+                          No registrations submitted yet. New student sign-ups
+                          will appear here automatically.
+                        </td>
+                      </tr>
+                    ) : (
+                      recentRegistrations.map((r) => (
+                        <tr
+                          key={r.id}
+                          onClick={() => setSelectedStudent(r)}
+                          className="hover:bg-[#1a110d]/70 cursor-pointer"
+                        >
+                          <td className="p-3.5 font-mono text-[#D4AF37]">
+                            {r.registrationCode}
+                          </td>
+                          <td className="p-3.5 font-medium text-[#F5E6C8]">
+                            {r.studentName}
+                          </td>
+                          <td className="p-3.5 text-[#F5E6C8]/75">
+                            {r.collegeName}
+                          </td>
+                          <td className="p-3.5 text-[#F5E6C8]/85">
+                            {r.eventTitle}
+                          </td>
+                          <td className="p-3.5 capitalize text-[#F5E6C8]/75">
+                            {r.participationType}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
         {/* ---------- REGISTRATIONS ---------- */}
         {activeTab === "registrations" ? (
           <div className="space-y-5">
@@ -553,13 +642,16 @@ export default function AdminDashboard({
                     <th className="p-3.5">Event</th>
                     <th className="p-3.5">Contact</th>
                     <th className="p-3.5">Type</th>
-                    <th className="p-3.5 text-right">Action</th>
+                    <th className="p-3.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#D4AF37]/10">
                   {filteredRegistrations.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="p-10 text-center text-[#F5E6C8]/60">
+                      <td
+                        colSpan={7}
+                        className="p-10 text-center text-[#F5E6C8]/60"
+                      >
                         No registration records match your filter.
                       </td>
                     </tr>
@@ -581,7 +673,9 @@ export default function AdminDashboard({
                             {r.department}
                           </div>
                         </td>
-                        <td className="p-3.5 text-[#F5E6C8]/85">{r.eventTitle}</td>
+                        <td className="p-3.5 text-[#F5E6C8]/85">
+                          {r.eventTitle}
+                        </td>
                         <td className="p-3.5 text-[#F5E6C8]/75">
                           <div>{r.email}</div>
                           <div>{r.mobile}</div>
@@ -594,7 +688,15 @@ export default function AdminDashboard({
                             </div>
                           ) : null}
                         </td>
-                        <td className="p-3.5 text-right">
+                        <td className="p-3.5 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedStudent(r)}
+                            className="p-1.5 text-[#D4AF37]/85 hover:text-[#D4AF37] mr-1 cursor-pointer"
+                            aria-label="View student details"
+                          >
+                            <Eye className="h-4 w-4" />
+                          </button>
                           <button
                             type="button"
                             onClick={() =>
@@ -623,7 +725,9 @@ export default function AdminDashboard({
         {activeTab === "events" ? (
           <div className="space-y-6">
             <div className="flex items-center justify-between">
-              <h2 className="font-royal text-lg text-[#F5E6C8]">Manage Events</h2>
+              <h2 className="font-royal text-lg text-[#F5E6C8]">
+                Manage Events
+              </h2>
               <button
                 type="button"
                 onClick={() => {
@@ -734,7 +838,10 @@ export default function AdminDashboard({
                     placeholder="Timing *"
                     value={editingEvent.timing ?? ""}
                     onChange={(e) =>
-                      setEditingEvent({ ...editingEvent, timing: e.target.value })
+                      setEditingEvent({
+                        ...editingEvent,
+                        timing: e.target.value,
+                      })
                     }
                     className={inputClass}
                   />
@@ -887,7 +994,9 @@ export default function AdminDashboard({
         {activeTab === "schedule" ? (
           <div className="space-y-6">
             <div className="flex items-center justify-between">
-              <h2 className="font-royal text-lg text-[#F5E6C8]">Manage Schedule</h2>
+              <h2 className="font-royal text-lg text-[#F5E6C8]">
+                Manage Schedule
+              </h2>
               <button
                 type="button"
                 onClick={() =>
@@ -1017,7 +1126,11 @@ export default function AdminDashboard({
                     <button
                       type="button"
                       onClick={() =>
-                        deleteItem("/api/admin/schedule", item.id, "schedule item")
+                        deleteItem(
+                          "/api/admin/schedule",
+                          item.id,
+                          "schedule item"
+                        )
                       }
                       className="p-1.5 text-red-300/80 hover:text-red-300 cursor-pointer"
                     >
@@ -1034,7 +1147,9 @@ export default function AdminDashboard({
         {activeTab === "gallery" ? (
           <div className="space-y-6">
             <div className="flex items-center justify-between">
-              <h2 className="font-royal text-lg text-[#F5E6C8]">Manage Gallery</h2>
+              <h2 className="font-royal text-lg text-[#F5E6C8]">
+                Manage Gallery
+              </h2>
               <button
                 type="button"
                 onClick={() =>
@@ -1050,7 +1165,7 @@ export default function AdminDashboard({
                 className="royal-btn-primary px-4 py-2 text-xs font-royal font-semibold tracking-[0.16em] uppercase inline-flex items-center gap-1.5 rounded-[2px] cursor-pointer"
               >
                 <Plus className="h-4 w-4" />
-                Add Image
+                Add / Upload Image
               </button>
             </div>
 
@@ -1059,6 +1174,35 @@ export default function AdminDashboard({
                 onSubmit={saveGallery}
                 className="royal-card p-6 rounded-[2px] space-y-4"
               >
+                <div className="flex flex-wrap items-center gap-3 pb-2 border-b border-[#D4AF37]/15">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleGalleryFileUpload(f);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={uploading}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="royal-btn-secondary px-4 py-2 text-xs inline-flex items-center gap-2 rounded-[2px] cursor-pointer disabled:opacity-60"
+                  >
+                    {uploading ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="h-3.5 w-3.5 text-[#D4AF37]" />
+                    )}
+                    {uploading ? "Uploading..." : "Upload JPG / PNG / WEBP"}
+                  </button>
+                  <span className="text-[11px] text-[#F5E6C8]/55">
+                    Max 5 MB — or paste an image URL below
+                  </span>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <input
                     required
@@ -1129,7 +1273,10 @@ export default function AdminDashboard({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {gallery.map((g) => (
-                <div key={g.id} className="royal-card rounded-[2px] overflow-hidden">
+                <div
+                  key={g.id}
+                  className="royal-card rounded-[2px] overflow-hidden"
+                >
                   <img
                     src={g.imageUrl}
                     alt={g.title}
@@ -1465,14 +1612,14 @@ export default function AdminDashboard({
           </div>
         ) : null}
 
-        {/* ---------- CONTACT ---------- */}
+        {/* ---------- WEBSITE SETTINGS ---------- */}
         {activeTab === "contact" && contact ? (
           <form
             onSubmit={saveContact}
             className="royal-card p-6 sm:p-8 rounded-[2px] space-y-5 max-w-3xl"
           >
             <h2 className="font-royal text-lg text-[#F5E6C8]">
-              Contact &amp; Event Details
+              Website Settings &amp; Contact Details
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <label className="block">
@@ -1508,6 +1655,37 @@ export default function AdminDashboard({
                   onChange={(e) =>
                     setContact({ ...contact, collegeAddress: e.target.value })
                   }
+                  className={inputClass}
+                />
+              </label>
+              <label className="block">
+                <span className="text-[11px] uppercase tracking-[0.14em] text-[#D4AF37] block mb-1">
+                  Registration Deadline Display
+                </span>
+                <input
+                  value={contact.registrationCloseDisplay}
+                  onChange={(e) =>
+                    setContact({
+                      ...contact,
+                      registrationCloseDisplay: e.target.value,
+                    })
+                  }
+                  className={inputClass}
+                />
+              </label>
+              <label className="block">
+                <span className="text-[11px] uppercase tracking-[0.14em] text-[#D4AF37] block mb-1">
+                  Registration Deadline ISO (Asia/Kolkata)
+                </span>
+                <input
+                  value={contact.registrationCloseIso ?? ""}
+                  onChange={(e) =>
+                    setContact({
+                      ...contact,
+                      registrationCloseIso: e.target.value,
+                    })
+                  }
+                  placeholder="2027-01-31T18:00:00+05:30"
                   className={inputClass}
                 />
               </label>
@@ -1614,11 +1792,110 @@ export default function AdminDashboard({
               className="royal-btn-primary px-7 py-3 text-xs font-royal font-semibold tracking-[0.2em] uppercase inline-flex items-center gap-2 rounded-[2px] cursor-pointer"
             >
               <Save className="h-4 w-4" />
-              Save Contact Settings
+              Save Website Settings
             </button>
           </form>
         ) : null}
       </main>
+
+      {/* Student Details Modal */}
+      {selectedStudent ? (
+        <div
+          onClick={() => setSelectedStudent(null)}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm p-4 flex items-center justify-center"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-lg bg-[#140e0b] border border-[#D4AF37]/45 p-6 sm:p-8 rounded-[2px] relative space-y-4"
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedStudent(null)}
+              className="absolute top-4 right-4 text-[#D4AF37]/80 hover:text-[#D4AF37] cursor-pointer"
+              aria-label="Close student details"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <div>
+              <p className="font-mono text-xs text-[#D4AF37]">
+                {selectedStudent.registrationCode}
+              </p>
+              <h3 className="font-royal text-xl font-semibold text-[#F5E6C8] mt-1">
+                {selectedStudent.studentName}
+              </h3>
+            </div>
+            <div className="space-y-2.5 text-sm border-t border-[#D4AF37]/20 pt-4">
+              <div className="flex justify-between gap-4">
+                <span className="text-[#F5E6C8]/60">College</span>
+                <span className="text-right text-[#F5E6C8]">
+                  {selectedStudent.collegeName}
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-[#F5E6C8]/60">Department / Year</span>
+                <span className="text-right text-[#F5E6C8]">
+                  {selectedStudent.department} ({selectedStudent.yearOfStudy})
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-[#F5E6C8]/60">Email</span>
+                <span className="text-right text-[#F5E6C8] break-all">
+                  {selectedStudent.email}
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-[#F5E6C8]/60">Mobile</span>
+                <span className="text-right text-[#F5E6C8]">
+                  {selectedStudent.mobile}
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-[#F5E6C8]/60">Event</span>
+                <span className="text-right text-[#D4AF37]">
+                  {selectedStudent.eventTitle}
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-[#F5E6C8]/60">Participation</span>
+                <span className="text-right capitalize text-[#F5E6C8]">
+                  {selectedStudent.participationType}
+                </span>
+              </div>
+              {selectedStudent.teamName ? (
+                <div className="flex justify-between gap-4">
+                  <span className="text-[#F5E6C8]/60">Team Name</span>
+                  <span className="text-right text-[#F5E6C8]">
+                    {selectedStudent.teamName}
+                  </span>
+                </div>
+              ) : null}
+              {selectedStudent.teamMembers ? (
+                <div className="flex justify-between gap-4">
+                  <span className="text-[#F5E6C8]/60">Team Members</span>
+                  <span className="text-right text-[#F5E6C8]">
+                    {selectedStudent.teamMembers}
+                  </span>
+                </div>
+              ) : null}
+              <div className="flex justify-between gap-4 text-xs pt-2 border-t border-[#D4AF37]/15">
+                <span className="text-[#F5E6C8]/55">Registered At</span>
+                <span className="text-right text-[#F5E6C8]/75">
+                  {new Date(selectedStudent.createdAt).toLocaleString()}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedStudent(null)}
+              className="w-full royal-btn-secondary py-2.5 text-xs font-royal tracking-[0.2em] uppercase rounded-[2px] cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

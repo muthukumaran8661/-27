@@ -2,7 +2,114 @@ import crypto from "crypto";
 import { cookies } from "next/headers";
 
 export const ADMIN_COOKIE_NAME = "aathirai27_admin_session";
-const SESSION_TTL_SECONDS = 60 * 60 * 8; // 8 hours
+export const STANDARD_SESSION_TTL_SECONDS = 60 * 60 * 8; // 8 hours
+export const REMEMBER_SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
+
+// Rate limit store (per IP+email key): max 5 failed attempts per 15 minutes
+const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+const RATE_LIMIT_MAX_ATTEMPTS = 5;
+
+const failedLoginAttempts = new Map<
+  string,
+  { count: number; firstAttemptAt: number; lockedUntil: number }
+>();
+
+// Revoked session JTIs (server-side invalidation on logout)
+const revokedSessionIds = new Map<string, number>();
+
+function cleanupExpiredMaps() {
+  const now = Date.now();
+  const nowSec = Math.floor(now / 1000);
+  for (const [key, entry] of failedLoginAttempts.entries()) {
+    if (now > entry.lockedUntil && now - entry.firstAttemptAt > RATE_LIMIT_WINDOW_MS) {
+      failedLoginAttempts.delete(key);
+    }
+  }
+  for (const [jti, exp] of revokedSessionIds.entries()) {
+    if (exp < nowSec) {
+      revokedSessionIds.delete(jti);
+    }
+  }
+}
+
+export function checkLoginRateLimit(key: string): {
+  allowed: boolean;
+  retryAfterSeconds: number;
+  remainingAttempts: number;
+} {
+  cleanupExpiredMaps();
+  const now = Date.now();
+  const entry = failedLoginAttempts.get(key);
+  if (!entry) {
+    return {
+      allowed: true,
+      retryAfterSeconds: 0,
+      remainingAttempts: RATE_LIMIT_MAX_ATTEMPTS,
+    };
+  }
+  if (entry.lockedUntil > now) {
+    return {
+      allowed: false,
+      retryAfterSeconds: Math.ceil((entry.lockedUntil - now) / 1000),
+      remainingAttempts: 0,
+    };
+  }
+  if (now - entry.firstAttemptAt > RATE_LIMIT_WINDOW_MS) {
+    failedLoginAttempts.delete(key);
+    return {
+      allowed: true,
+      retryAfterSeconds: 0,
+      remainingAttempts: RATE_LIMIT_MAX_ATTEMPTS,
+    };
+  }
+  return {
+    allowed: true,
+    retryAfterSeconds: 0,
+    remainingAttempts: Math.max(0, RATE_LIMIT_MAX_ATTEMPTS - entry.count),
+  };
+}
+
+export function recordFailedLoginAttempt(key: string): {
+  locked: boolean;
+  retryAfterSeconds: number;
+  remainingAttempts: number;
+} {
+  cleanupExpiredMaps();
+  const now = Date.now();
+  const existing = failedLoginAttempts.get(key);
+  if (!existing || now - existing.firstAttemptAt > RATE_LIMIT_WINDOW_MS) {
+    failedLoginAttempts.set(key, {
+      count: 1,
+      firstAttemptAt: now,
+      lockedUntil: 0,
+    });
+    return {
+      locked: false,
+      retryAfterSeconds: 0,
+      remainingAttempts: RATE_LIMIT_MAX_ATTEMPTS - 1,
+    };
+  }
+  existing.count += 1;
+  if (existing.count >= RATE_LIMIT_MAX_ATTEMPTS) {
+    existing.lockedUntil = now + RATE_LIMIT_WINDOW_MS;
+    failedLoginAttempts.set(key, existing);
+    return {
+      locked: true,
+      retryAfterSeconds: Math.ceil(RATE_LIMIT_WINDOW_MS / 1000),
+      remainingAttempts: 0,
+    };
+  }
+  failedLoginAttempts.set(key, existing);
+  return {
+    locked: false,
+    retryAfterSeconds: 0,
+    remainingAttempts: RATE_LIMIT_MAX_ATTEMPTS - existing.count,
+  };
+}
+
+export function clearLoginRateLimit(key: string) {
+  failedLoginAttempts.delete(key);
+}
 
 function getSessionSecret(): string | null {
   const secret = process.env.ADMIN_SESSION_SECRET?.trim();
@@ -38,35 +145,70 @@ function verifyPassword(inputPassword: string): boolean {
 
   const plainPassword = process.env.ADMIN_PASSWORD;
   if (!plainPassword) return false;
-  const salt = crypto.createHash("sha256").update("aathirai27-auth").digest("hex").slice(0, 16);
+  const salt = crypto
+    .createHash("sha256")
+    .update("aathirai27-auth")
+    .digest("hex")
+    .slice(0, 16);
   const derivedInput = crypto.scryptSync(inputPassword, salt, 32);
   const derivedStored = crypto.scryptSync(plainPassword, salt, 32);
   return crypto.timingSafeEqual(derivedInput, derivedStored);
 }
 
-export function verifyAdminCredentials(email: string, password: string): boolean {
+export function verifyAdminCredentials(emailOrUsername: string, password: string): boolean {
   if (!isAdminAuthConfigured()) return false;
   const configuredEmail = process.env.ADMIN_EMAIL!.trim().toLowerCase();
-  const emailOk = safeEqualString(email.trim().toLowerCase(), configuredEmail);
+  const configuredUsername = configuredEmail.split("@")[0];
+  const candidate = emailOrUsername.trim().toLowerCase();
+  const emailOk =
+    safeEqualString(candidate, configuredEmail) ||
+    safeEqualString(candidate, configuredUsername);
   const passwordOk = verifyPassword(password);
   return emailOk && passwordOk;
 }
 
 function signPayload(payloadBase64: string, secret: string): string {
-  return crypto.createHmac("sha256", secret).update(payloadBase64).digest("base64url");
+  return crypto
+    .createHmac("sha256", secret)
+    .update(payloadBase64)
+    .digest("base64url");
 }
 
-export function createSessionToken(email: string): string | null {
+export interface AdminSessionPayload {
+  email: string;
+  role: "admin";
+  exp: number;
+  jti: string;
+  rememberMe: boolean;
+}
+
+export function createSessionToken(
+  email: string,
+  rememberMe: boolean = false
+): { token: string; maxAge: number } | null {
   const secret = getSessionSecret();
   if (!secret) return null;
-  const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS;
-  const payload = JSON.stringify({ email, exp, nonce: crypto.randomBytes(8).toString("hex") });
-  const payloadB64 = Buffer.from(payload, "utf8").toString("base64url");
+  const maxAge = rememberMe
+    ? REMEMBER_SESSION_TTL_SECONDS
+    : STANDARD_SESSION_TTL_SECONDS;
+  const exp = Math.floor(Date.now() / 1000) + maxAge;
+  const payload: AdminSessionPayload = {
+    email,
+    role: "admin",
+    exp,
+    jti: crypto.randomBytes(16).toString("hex"),
+    rememberMe,
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString(
+    "base64url"
+  );
   const sig = signPayload(payloadB64, secret);
-  return `${payloadB64}.${sig}`;
+  return { token: `${payloadB64}.${sig}`, maxAge };
 }
 
-export function verifySessionToken(token: string | undefined): { email: string; exp: number } | null {
+export function verifySessionToken(
+  token: string | undefined
+): AdminSessionPayload | null {
   if (!token) return null;
   const secret = getSessionSecret();
   if (!secret) return null;
@@ -78,35 +220,59 @@ export function verifySessionToken(token: string | undefined): { email: string; 
   if (!safeEqualString(sig, expectedSig)) return null;
 
   try {
-    const parsed = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8"));
+    const parsed = JSON.parse(
+      Buffer.from(payloadB64, "base64url").toString("utf8")
+    ) as Partial<AdminSessionPayload>;
     if (
       typeof parsed?.email !== "string" ||
+      parsed?.role !== "admin" ||
       typeof parsed?.exp !== "number" ||
+      typeof parsed?.jti !== "string" ||
       parsed.exp < Math.floor(Date.now() / 1000)
     ) {
       return null;
     }
-    return { email: parsed.email, exp: parsed.exp };
+    if (revokedSessionIds.has(parsed.jti)) {
+      return null;
+    }
+    return {
+      email: parsed.email,
+      role: "admin",
+      exp: parsed.exp,
+      jti: parsed.jti,
+      rememberMe: Boolean(parsed.rememberMe),
+    };
   } catch {
     return null;
   }
 }
 
-export async function getAuthenticatedAdmin(): Promise<{ email: string } | null> {
+export function revokeSessionToken(token: string | undefined) {
+  const verified = verifySessionToken(token);
+  if (verified) {
+    revokedSessionIds.set(verified.jti, verified.exp);
+  }
+}
+
+export async function getAuthenticatedAdmin(): Promise<{
+  email: string;
+  role: "admin";
+  exp: number;
+} | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(ADMIN_COOKIE_NAME)?.value;
   const verified = verifySessionToken(token);
-  if (!verified) return null;
-  return { email: verified.email };
+  if (!verified || verified.role !== "admin") return null;
+  return { email: verified.email, role: verified.role, exp: verified.exp };
 }
 
-export function buildAdminCookieOptions() {
+export function buildAdminCookieOptions(maxAge: number = STANDARD_SESSION_TTL_SECONDS) {
   return {
     name: ADMIN_COOKIE_NAME,
     httpOnly: true,
     sameSite: "lax" as const,
     secure: process.env.NODE_ENV === "production",
     path: "/",
-    maxAge: SESSION_TTL_SECONDS,
+    maxAge,
   };
 }

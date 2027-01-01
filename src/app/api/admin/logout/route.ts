@@ -1,9 +1,14 @@
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { ADMIN_COOKIE_NAME } from "@/lib/auth";
+import { ADMIN_COOKIE_NAME, revokeSessionToken } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export async function POST() {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(ADMIN_COOKIE_NAME)?.value;
+  revokeSessionToken(token);
+
   const res = NextResponse.json({ success: true });
   res.cookies.set({
     name: ADMIN_COOKIE_NAME,

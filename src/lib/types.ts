@@ -81,6 +81,7 @@ export interface ContactSettings {
   whatsappUrl: string;
   eventDateDisplay: string;
   registrationCloseDisplay: string;
+  registrationCloseIso?: string;
   venueNote: string;
 }
 
@@ -205,5 +206,6 @@ export const contactSettingsSchema = z.object({
   whatsappUrl: z.string().trim().max(400),
   eventDateDisplay: z.string().trim().max(100),
   registrationCloseDisplay: z.string().trim().max(120),
+  registrationCloseIso: z.string().trim().max(60).optional().default(""),
   venueNote: z.string().trim().max(240),
 });
