@@ -1,0 +1,115 @@
+@import "tailwindcss";
+
+:root {
+  --royal-gold: #D4AF37;
+  --deep-black: #100B08;
+  --dark-maroon: #4A1018;
+  --antique-gold: #A77B32;
+  --warm-cream: #F5E6C8;
+  --pure-white: #FFFFFF;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--deep-black);
+  color: var(--warm-cream);
+}
+
+body {
+  background-color: var(--deep-black);
+  color: var(--warm-cream);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-royal {
+  font-family: var(--font-cinzel), Georgia, serif;
+}
+
+.font-tamil {
+  font-family: var(--font-tamil), var(--font-cinzel), serif;
+}
+
+.font-sans-body {
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+}
+
+/* Subtle gold hairline text gradient for display titles only */
+.text-royal-gold {
+  background: linear-gradient(135deg, #F5E6C8 0%, #D4AF37 45%, #A77B32 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Subtle ancient stone + fine circuit texture overlay */
+.bg-circuit-subtle {
+  background-image:
+    linear-gradient(to right, rgba(212, 175, 55, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(212, 175, 55, 0.035) 1px, transparent 1px);
+  background-size: 64px 64px;
+}
+
+.royal-card {
+  background: linear-gradient(160deg, rgba(26, 17, 13, 0.94) 0%, rgba(16, 11, 8, 0.98) 100%);
+  border: 1px solid rgba(212, 175, 55, 0.22);
+  transition: border-color 0.35s ease, transform 0.35s ease, box-shadow 0.35s ease;
+}
+
+.royal-card:hover {
+  border-color: rgba(212, 175, 55, 0.58);
+  box-shadow: 0 18px 40px -22px rgba(212, 175, 55, 0.25);
+}
+
+.royal-btn-primary {
+  background: linear-gradient(135deg, #D4AF37 0%, #B88B2E 100%);
+  color: #100B08;
+  border: 1px solid #E5C76B;
+  transition: transform 0.25s ease, filter 0.25s ease, box-shadow 0.25s ease;
+}
+
+.royal-btn-primary:hover {
+  filter: brightness(1.08);
+  box-shadow: 0 10px 28px -10px rgba(212, 175, 55, 0.5);
+  transform: translateY(-1px);
+}
+
+.royal-btn-secondary {
+  background: rgba(16, 11, 8, 0.55);
+  color: #F5E6C8;
+  border: 1px solid rgba(212, 175, 55, 0.5);
+  transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease;
+}
+
+.royal-btn-secondary:hover {
+  background: rgba(74, 16, 24, 0.55);
+  border-color: #D4AF37;
+  color: #FFFFFF;
+}
+
+/* Custom royal scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #100B08;
+}
+::-webkit-scrollbar-thumb {
+  background: #4A1018;
+  border: 1px solid rgba(212, 175, 55, 0.3);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #A77B32;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,47 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getAuthenticatedAdmin } from "@/lib/auth";
+import { deleteGalleryItem, upsertGalleryItem } from "@/lib/db";
+import { galleryInputSchema } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
+
+export async function POST(req: NextRequest) {
+  const admin = await getAuthenticatedAdmin();
+  if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  try {
+    const body = await req.json();
+    const parsed = galleryInputSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Invalid gallery item." },
+        { status: 400 }
+      );
+    }
+    const saved = await upsertGalleryItem(parsed.data);
+    return NextResponse.json({ item: saved });
+  } catch (err) {
+    console.error(err);
+    return NextResponse.json({ error: "Failed to save gallery item." }, { status: 500 });
+  }
+}
+
+export async function PUT(req: NextRequest) {
+  return POST(req);
+}
+
+export async function DELETE(req: NextRequest) {
+  const admin = await getAuthenticatedAdmin();
+  if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const id = req.nextUrl.searchParams.get("id");
+  if (!id) return NextResponse.json({ error: "Missing gallery item id." }, { status: 400 });
+
+  try {
+    await deleteGalleryItem(id);
+    return NextResponse.json({ success: true });
+  } catch (err) {
+    console.error(err);
+    return NextResponse.json({ error: "Failed to delete gallery item." }, { status: 500 });
+  }
+}
